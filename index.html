@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Karacikov Tools — Панель Администратора RADMIR RP</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- ==================== LOGIN SCREEN (1-time per device) ==================== -->
+  <section id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-icon">KT</div>
+        <div>
+          <h1>Karacikov Tools</h1>
+          <p>Облачная панель администраторов RADMIR RP</p>
+        </div>
+      </div>
+
+      <div class="device-badge">
+        <span>&#128274;</span>
+        <span>Вход запоминается <b>1 раз на устройство</b> — повторный ввод не нужен</span>
+      </div>
+
+      <div id="auth-error" class="alert alert-error hidden"></div>
+      <div id="auth-no-api" class="alert alert-info hidden">
+        Сервер API ещё не подключён. Нажми <b>«Настроить API»</b> ниже и вставь ссылку на свой Cloudflare Worker (или пропиши её в <span class="mono">config.js</span>).
+      </div>
+
+      <form id="login-form">
+        <div class="form-group">
+          <label for="login-nick">Игровой ник</label>
+          <input id="login-nick" type="text" placeholder="Timofey_Karacikov" autocomplete="username" required />
+        </div>
+        <div class="form-group">
+          <label for="login-pass">Пароль</label>
+          <input id="login-pass" type="password" placeholder="Введите пароль" autocomplete="current-password" required />
+        </div>
+        <button id="login-btn" type="submit" class="btn btn-primary btn-full">Войти в панель</button>
+      </form>
+
+      <div class="api-bar">
+        <span id="api-status-label">API: проверка...</span>
+        <button type="button" class="btn btn-sm" id="open-api-modal-btn">Настроить API</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MAIN APP SHELL ==================== -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="mobile-topbar">
+      <div class="row-flex">
+        <button id="mobile-menu-btn" class="btn btn-sm">&#9776; Меню</button>
+        <strong>Karacikov Tools</strong>
+      </div>
+      <span id="mobile-online-badge" class="badge badge-gray">Оффлайн</span>
+    </header>
+
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-icon">KT</div>
+        <div>
+          <h2>Karacikov Tools</h2>
+          <span>Cloud Suite v10</span>
+        </div>
+      </div>
+
+      <div class="user-pill">
+        <div class="user-pill-top">
+          <div id="user-nick" class="user-pill-nick">—</div>
+          <span id="user-role-badge" class="badge badge-blue">ADMIN</span>
+        </div>
+        <div class="user-pill-meta">
+          <span id="user-game-dot" class="dot dot-offline"></span>
+          <span id="user-game-status">Вне игры</span>
+          <span id="user-level-lbl">• 2 LVL</span>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-page="stats">&#128202; Моя статистика</button>
+        <button class="nav-item" data-page="team">&#128101; Команда и рейтинг</button>
+        <button class="nav-item" data-page="control">&#9881;&#65039; Управление плагином</button>
+        <button class="nav-item" data-page="kb">&#128218; База знаний (FAQ)</button>
+        <button class="nav-item" data-page="ahk">&#9889; AHK / Биндер</button>
+        <button id="nav-founder" class="nav-item founder-item hidden" data-page="founder">&#128081; Доступ и Вайтлист</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="refresh-all-btn" class="btn btn-sm btn-full">&#128260; Обновить данные</button>
+        <button id="logout-btn" class="btn btn-sm btn-danger btn-full">Выйти с этого устройства</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+
+      <!-- ===== PAGE 1: MY STATS ===== -->
+      <section id="page-stats" class="page-section">
+        <div class="page-header">
+          <div>
+            <h1>Моя статистика</h1>
+            <p id="stats-subtitle">Синхронизируется с KaracikovTools.asi каждые 25 секунд</p>
+          </div>
+          <div class="row-flex">
+            <button id="copy-daily-report-btn" class="btn btn-success">&#128203; Скопировать отчёт</button>
+          </div>
+        </div>
+
+        <div class="grid-4">
+          <div class="card">
+            <div class="stat-label">Репорты (/pm) сегодня</div>
+            <div id="st-reports" class="stat-value">0</div>
+            <div class="progress-track"><div id="pb-reports" class="progress-fill" style="width:0%"></div></div>
+            <div id="st-reports-sub" class="stat-sub">Норма X1: 200</div>
+          </div>
+          <div class="card">
+            <div class="stat-label">Джайлы сегодня</div>
+            <div id="st-jails" class="stat-value">0</div>
+            <div class="progress-track"><div id="pb-jails" class="progress-fill" style="width:0%"></div></div>
+            <div id="st-jails-sub" class="stat-sub">Норма X1: 10</div>
+          </div>
+          <div class="card">
+            <div class="stat-label">Онлайн сегодня</div>
+            <div id="st-online" class="stat-value">00:00:00</div>
+            <div class="progress-track"><div id="pb-online" class="progress-fill" style="width:0%"></div></div>
+            <div id="st-online-sub" class="stat-sub">Норма: 180 мин</div>
+          </div>
+          <div class="card">
+            <div class="stat-label">Прочие наказания</div>
+            <div id="st-other-total" class="stat-value">0</div>
+            <div id="st-other-sub" class="stat-sub">Муты: 0 • Кики: 0 • Варны: 0 • Баны: 0</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Последние действия в игре</div>
+              <span id="actions-count-badge" class="badge badge-blue">0</span>
+            </div>
+            <div class="table-wrap" style="max-height: 360px; overflow-y: auto;">
+              <table>
+                <thead>
+                  <tr><th>Время</th><th>Тип</th><th>Описание</th></tr>
+                </thead>
+                <tbody id="recent-actions-body">
+                  <tr><td colspan="3" style="color:var(--text-muted)">Пока нет действий за сегодня</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">История по дням (30 дней)</div>
+              <span id="alltime-badge" class="badge badge-green">Всего реп: 0</span>
+            </div>
+            <div class="table-wrap" style="max-height: 360px; overflow-y: auto;">
+              <table>
+                <thead>
+                  <tr><th>Дата</th><th>Реп.</th><th>Дж.</th><th>Мут/Варн/Бан</th><th>Онлайн</th></tr>
+                </thead>
+                <tbody id="history-body">
+                  <tr><td colspan="5" style="color:var(--text-muted)">История появится после первой синхронизации</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== PAGE 2: TEAM LEADERBOARD ===== -->
+      <section id="page-team" class="page-section hidden">
+        <div class="page-header">
+          <div>
+            <h1>Команда и рейтинг за сегодня</h1>
+            <p id="team-date-sub">Активность всех авторизованных администраторов</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Ник</th>
+                  <th>Уровень</th>
+                  <th>Статус в игре</th>
+                  <th>Репорты</th>
+                  <th>Джайлы</th>
+                  <th>Муты / Кики / Варны / Баны</th>
+                  <th>Онлайн сегодня</th>
+                </tr>
+              </thead>
+              <tbody id="team-table-body">
+                <tr><td colspan="8" style="color:var(--text-muted)">Загрузка...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== PAGE 3: REMOTE PLUGIN CONTROL ===== -->
+      <section id="page-control" class="page-section hidden">
+        <div class="page-header">
+          <div>
+            <h1>Удалённое управление плагином</h1>
+            <p>Изменения автоматически применяются в твоей GTA за 15–25 секунд без перезахода</p>
+          </div>
+          <button id="save-settings-btn" class="btn btn-primary">&#128190; Сохранить в облако</button>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><div class="card-title">Автоматизация слежки и ответов</div></div>
+
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <strong>Авто-спек по репортам [СПЕК]</strong>
+                <span>Автоматический заход в /sp по жалобам и просьбам о помощи</span>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-auto_spec_enabled"><span class="slider"></span></label>
+            </div>
+
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <strong>Не перебивать, если уже в спеке</strong>
+                <span>Ставит новые [СПЕК]-репорты в очередь, пока ты следишь</span>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-auto_spec_skip_busy"><span class="slider"></span></label>
+            </div>
+
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <strong>Автоподстановка «Слежу» после /sp ID (.ыз ID)</strong>
+                <span>Вставляет /pm ID Слежу (остаётся нажать только Enter)</span>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-auto_pm_on_sp"><span class="slider"></span></label>
+            </div>
+
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <strong>Автоподстановка ответа при /pm ID (.зь ID)</strong>
+                <span>Если база знает ответ на вопрос — вставляет его в строку чата</span>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-auto_pm_question"><span class="slider"></span></label>
+            </div>
+
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <strong>Режим Администратора 2 LVL (/a формы)</strong>
+                <span>/warn, /ban и /sban оборачиваются в форму /a ... // Тег</span>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-lvl2_a_forms"><span class="slider"></span></label>
+            </div>
+
+            <div class="grid-2" style="margin-top: 14px; margin-bottom: 0;">
+              <div class="form-group">
+                <label>Задержка проверки /sp (мс)</label>
+                <input type="number" id="cfg-auto_pm_sp_delay_ms" min="300" max="2500" step="50" />
+              </div>
+              <div class="form-group">
+                <label>Мин. уверенность базы (%)</label>
+                <input type="number" id="cfg-auto_pm_min_conf" min="35" max="95" step="5" />
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><div class="card-title">Чат, приписка, HUD и обучение</div></div>
+
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <strong>Красный [!] слева у неотвеченных репортов</strong>
+                <span>Подсвечивает репорт в чате и снимает [!] сразу после ответа</span>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-highlight_reports"><span class="slider"></span></label>
+            </div>
+
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <strong>Всплывающая карточка-подсказка на вопросы</strong>
+                <span>Показывает готовый ответ поверх игры при входящем вопросе</span>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-show_hint_toast"><span class="slider"></span></label>
+            </div>
+
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <strong>Виджет статистики HUD на экране</strong>
+                <span>Отключи для тихого режима (обучение и статистика продолжатся)</span>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-show_hud_widget"><span class="slider"></span></label>
+            </div>
+
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <strong>Локальные цветные [KT] уведомления в чат</strong>
+                <span>Видны только тебе</span>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-chat_notifications"><span class="slider"></span></label>
+            </div>
+
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <strong>Автообучение из чата в облачную базу</strong>
+                <span>Новые полезные ответы админов сохраняются в общую базу</span>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-auto_learn"><span class="slider"></span></label>
+            </div>
+
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <strong>Добавлять приписку к обычным /pm</strong>
+                <span>Подставляет твою фирменную приписку в конец ответа</span>
+              </div>
+              <label class="switch"><input type="checkbox" id="cfg-add_signature"><span class="slider"></span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div class="card-title">Тексты и дневные нормы</div></div>
+          <div class="grid-3" style="margin-bottom: 10px;">
+            <div class="form-group">
+              <label>Текст приписки</label>
+              <input type="text" id="cfg-signature" />
+            </div>
+            <div class="form-group">
+              <label>Автоответ для [СПЕК]</label>
+              <input type="text" id="cfg-spec_reply" />
+            </div>
+            <div class="form-group">
+              <label>Тег для форм /a (// Тег)</label>
+              <input type="text" id="cfg-form_tag" />
+            </div>
+          </div>
+          <div class="grid-4" style="margin-bottom: 0;">
+            <div class="form-group"><label>Норма X1 репорты</label><input type="number" id="cfg-x1_reports" min="1" /></div>
+            <div class="form-group"><label>Норма X2 репорты</label><input type="number" id="cfg-x2_reports" min="1" /></div>
+            <div class="form-group"><label>Норма X1 джайлы</label><input type="number" id="cfg-x1_jails" min="1" /></div>
+            <div class="form-group"><label>Норма онлайна (мин)</label><input type="number" id="cfg-norm_online_min" min="1" /></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== PAGE 4: SHARED CLOUD KB ===== -->
+      <section id="page-kb" class="page-section hidden">
+        <div class="page-header">
+          <div>
+            <h1>Общая база знаний (FAQ)</h1>
+            <p id="kb-total-sub">Единая база подсказок для всех авторизованных копий плагина</p>
+          </div>
+          <div class="row-flex">
+            <label class="btn btn-sm" style="cursor:pointer;">
+              &#128228; Импорт knowledge_base.json
+              <input type="file" id="kb-json-file" accept=".json" class="hidden" />
+            </label>
+            <button id="kb-export-btn" class="btn btn-sm">&#128229; Скачать JSON</button>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 16px;">
+          <form id="kb-add-form" class="grid-3" style="margin-bottom: 0; align-items: end;">
+            <div class="form-group" style="margin-bottom: 0;">
+              <label>Вопрос игрока</label>
+              <input type="text" id="kb-new-q" placeholder="Например: где купить удочку" required />
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label>Готовый ответ для /pm</label>
+              <input type="text" id="kb-new-a" placeholder="/gps > Ближайший рыболовный магазин." required />
+            </div>
+            <div>
+              <button type="submit" class="btn btn-primary btn-full">+ Добавить в базу</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <input type="text" id="kb-search" placeholder="Поиск по вопросам и ответам..." style="max-width: 420px;" />
+            <span id="kb-shown-badge" class="badge badge-blue">0 записей</span>
+          </div>
+          <div class="table-wrap" style="max-height: 520px; overflow-y: auto;">
+            <table>
+              <thead>
+                <tr><th>Вопрос</th><th>Ответ</th><th>Добавил</th><th style="width:90px;">Действие</th></tr>
+              </thead>
+              <tbody id="kb-table-body">
+                <tr><td colspan="4" style="color:var(--text-muted)">Загрузка...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== PAGE 5: CLOUD AHK BINDER ===== -->
+      <section id="page-ahk" class="page-section hidden">
+        <div class="page-header">
+          <div>
+            <h1>AHK / Биндер (облачная синхронизация)</h1>
+            <p>Редактируй автозамены и горячие клавиши здесь — плагин в игре обновит их сам</p>
+          </div>
+          <div class="row-flex">
+            <label class="btn btn-sm" style="cursor:pointer;">
+              &#128194; Импорт .ahk файла
+              <input type="file" id="ahk-file-input" accept=".ahk,.txt" class="hidden" />
+            </label>
+            <button id="ahk-save-btn" class="btn btn-primary">&#128190; Сохранить AHK в игру</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <!-- Hotstrings -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Автозамены (слово + Пробел)</div>
+              <span id="ahk-hs-cnt" class="badge badge-green">0</span>
+            </div>
+            <form id="ahk-hs-form" class="row-flex" style="margin-bottom: 12px;">
+              <input type="text" id="ahk-hs-trig" placeholder="св1" style="width: 100px;" required />
+              <input type="text" id="ahk-hs-repl" placeholder="Полный текст замены..." style="flex: 1; min-width: 160px;" required />
+              <button type="submit" class="btn btn-primary btn-sm">+</button>
+            </form>
+            <div class="table-wrap" style="max-height: 430px; overflow-y: auto;">
+              <table>
+                <thead><tr><th>Триггер</th><th>Текст</th><th></th></tr></thead>
+                <tbody id="ahk-hs-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Hotkeys -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Горячие клавиши (Бинды)</div>
+              <span id="ahk-hk-cnt" class="badge badge-amber">0</span>
+            </div>
+            <form id="ahk-hk-form" style="margin-bottom: 12px;">
+              <div class="row-flex" style="margin-bottom: 8px;">
+                <label class="row-flex" style="gap:4px;font-size:13px;"><input type="checkbox" id="ahk-hk-alt" checked /> Alt</label>
+                <label class="row-flex" style="gap:4px;font-size:13px;"><input type="checkbox" id="ahk-hk-ctrl" /> Ctrl</label>
+                <label class="row-flex" style="gap:4px;font-size:13px;"><input type="checkbox" id="ahk-hk-shift" /> Shift</label>
+                <input type="text" id="ahk-hk-key" placeholder="Клавиша (E, 1, F4)" style="width: 130px;" required />
+                <label class="row-flex" style="gap:4px;font-size:13px;"><input type="checkbox" id="ahk-hk-enter" /> Enter</label>
+              </div>
+              <div class="row-flex">
+                <input type="text" id="ahk-hk-name" placeholder="Название" style="width: 150px;" />
+                <input type="text" id="ahk-hk-cmd" placeholder="Команда (/flip, /getcar )" style="flex: 1; min-width: 140px;" required />
+                <button type="submit" class="btn btn-primary btn-sm">+</button>
+              </div>
+            </form>
+            <div class="table-wrap" style="max-height: 400px; overflow-y: auto;">
+              <table>
+                <thead><tr><th>Комбинация</th><th>Команда</th><th>Режим</th><th></th></tr></thead>
+                <tbody id="ahk-hk-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== PAGE 6: FOUNDER WHITELIST & SECURITY PANEL ===== -->
+      <section id="page-founder" class="page-section hidden">
+        <div class="page-header">
+          <div>
+            <h1>Панель Основателя — Доступ и Вайтлист</h1>
+            <p>Плагин KaracikovTools.asi работает только на добавленные здесь ники (с привязкой к ПК по HWID)</p>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 16px;">
+          <div class="card-header"><div class="card-title">Выдать доступ новому администратору</div></div>
+          <form id="founder-add-user-form">
+            <div class="grid-4" style="margin-bottom: 10px;">
+              <div class="form-group" style="margin-bottom:0;">
+                <label>Точный игровой ник</label>
+                <input type="text" id="fu-nick" placeholder="Ivan_Petrov" required />
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label>Пароль для входа на сайт</label>
+                <input type="text" id="fu-pass" placeholder="Например: 1234" required />
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label>Уровень админки</label>
+                <select id="fu-level">
+                  <option value="1">1 LVL (Мл. админ)</option>
+                  <option value="2" selected>2 LVL (Администратор)</option>
+                  <option value="3">3+ LVL (Ст. админ)</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label>Доступ до (пусто = навсегда)</label>
+                <input type="date" id="fu-expires" />
+              </div>
+            </div>
+            <div class="row-flex" style="justify-content: space-between;">
+              <div class="row-flex">
+                <label class="row-flex" style="gap:6px;font-size:13.5px;">
+                  <input type="checkbox" id="fu-hwid-lock" checked /> Привязывать к ПК (HWID) при первом запуске
+                </label>
+                <input type="text" id="fu-note" placeholder="Заметка (необязательно)" style="width: 220px;" />
+              </div>
+              <button type="submit" class="btn btn-primary">+ Выдать доступ</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card" style="margin-bottom: 16px;">
+          <div class="card-header">
+            <div class="card-title">Список пользователей с доступом</div>
+            <span id="fu-count-badge" class="badge badge-blue">0</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ник</th>
+                  <th>LVL / Роль</th>
+                  <th>В игре</th>
+                  <th>Сегодня</th>
+                  <th>Привязка ПК (HWID)</th>
+                  <th>Срок</th>
+                  <th>Статус</th>
+                  <th>Управление</th>
+                </tr>
+              </thead>
+              <tbody id="founder-users-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Активные устройства (веб-сессии)</div>
+            </div>
+            <div class="table-wrap" style="max-height: 320px; overflow-y: auto;">
+              <table>
+                <thead><tr><th>Ник</th><th>Устройство</th><th>Последний вход</th><th></th></tr></thead>
+                <tbody id="founder-sessions-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Журнал безопасности и попыток входа</div>
+            </div>
+            <div class="table-wrap" style="max-height: 320px; overflow-y: auto;">
+              <table>
+                <thead><tr><th>Событие</th><th>Ник</th><th>Детали</th><th>Время</th></tr></thead>
+                <tbody id="founder-logs-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ==================== API URL CONFIG MODAL ==================== -->
+  <div id="api-modal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <h3>Подключение к серверу (Cloudflare Worker)</h3>
+      <p style="font-size:13px; color:var(--text-muted); margin-bottom:14px;">
+        Вставь URL твоего Cloudflare Worker (например <span class="mono">https://karacikov-tools-api.имя.workers.dev</span>). Чтобы не вводить его другим админам, впиши его также в файл <span class="mono">config.js</span>.
+      </p>
+      <div class="form-group">
+        <label>URL сервера API</label>
+        <input type="url" id="api-url-input" placeholder="https://karacikov-tools-api.xxx.workers.dev" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="close-api-modal-btn">Отмена</button>
+        <button type="button" class="btn btn-primary" id="save-api-url-btn">Сохранить и проверить</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
