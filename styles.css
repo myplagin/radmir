@@ -443,3 +443,101 @@ tr:hover td { background: #fafcff; }
   .main-content { padding: 16px; }
   .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
 }
+
+/* ==================== v11.1 Flexible Configurator Styles (Light Theme) ==================== */
+.subtabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.subtab-btn {
+  padding: 8px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.subtab-btn:hover {
+  background: #edf4ff;
+  border-color: #b6d0fa;
+}
+.subtab-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+.preview-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 14px;
+  background: #f5f8ff;
+  border: 1px solid #d5e3fb;
+  border-radius: 10px;
+  margin-bottom: 14px;
+}
+.preview-cmd-box {
+  flex: 1;
+  min-width: 240px;
+  padding: 8px 12px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: Consolas, Monaco, monospace;
+  font-size: 13px;
+  color: #1644a8;
+  word-break: break-all;
+}
+.btn-soft {
+  background: #eef4ff;
+  color: #1d4ed8;
+  border: 1px solid #c7dbff;
+}
+.btn-soft:hover {
+  background: #dfeaff;
+}
+.btn-success {
+  background: #0d9458;
+  color: #ffffff;
+  border: 1px solid #0d9458;
+}
+.btn-success:hover {
+  background: #0a7b49;
+}
+.btn-warn {
+  background: #fff4df;
+  color: #9a4a06;
+  border: 1px solid #f7d59c;
+}
+.btn-warn:hover {
+  background: #ffe8bf;
+}
+.actions-cell {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  white-space: nowrap;
+}
+.badge-red {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.edit-banner {
+  padding: 8px 12px;
+  background: #eef4ff;
+  border: 1px solid #c3d8fc;
+  border-radius: 8px;
+  color: #1e40af;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

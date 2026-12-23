@@ -13,9 +13,17 @@
       enabled: true,
       hotstrings_enabled: true,
       hotkeys_enabled: true,
+      pack_version: 11,
       hotstrings: [],
       hotkeys: []
     },
+    punishments: null,
+    punTab: "top",
+    punEditIdx: -1,
+    tplEditIdx: -1,
+    kbEditId: 0,
+    ahkEditHsIdx: -1,
+    ahkEditHkIdx: -1,
     currentPage: "stats",
     pollTimer: null
   };
@@ -251,6 +259,7 @@
     if (state.currentPage === "stats") loadMyStats();
     else if (state.currentPage === "team") loadTeamStats();
     else if (state.currentPage === "control") loadSettings();
+    else if (state.currentPage === "punishments") loadPunishments();
     else if (state.currentPage === "kb") loadKb();
     else if (state.currentPage === "ahk") loadAhk();
     else if (state.currentPage === "founder") loadFounderPanel();
@@ -384,10 +393,16 @@
   const BOOL_CFG_KEYS = [
     "auto_spec_enabled", "auto_spec_skip_busy", "auto_pm_on_sp", "auto_pm_question",
     "lvl2_a_forms", "highlight_reports", "show_hint_toast", "show_hud_widget",
-    "chat_notifications", "auto_learn", "add_signature"
+    "chat_notifications", "auto_learn", "add_signature", "ru_cmd_autocorrect",
+    "sign_spec_reply", "capt_show_hud"
   ];
-  const NUM_CFG_KEYS = ["auto_pm_sp_delay_ms", "auto_pm_min_conf", "x1_reports", "x2_reports", "x1_jails", "norm_online_min"];
-  const STR_CFG_KEYS = ["signature", "spec_reply", "form_tag"];
+  const NUM_CFG_KEYS = [
+    "auto_pm_sp_delay_ms", "auto_pm_min_conf", "x1_reports", "x2_reports",
+    "x1_jails", "x2_jails", "norm_online_min",
+    "az_my_tp_row", "az_zone_row", "az_delay_ms",
+    "capt_default_mode", "capt_duration_min"
+  ];
+  const STR_CFG_KEYS = ["signature", "spec_reply", "form_tag", "capt_band1", "capt_band2"];
 
   async function loadSettings() {
     try {
@@ -414,18 +429,372 @@
     }
   });
 
-  // ==================== PAGE 4: SHARED CLOUD KB ====================
+  // ==================== PAGE 3.5: FLEXIBLE PUNISHMENTS & TEMPLATES CONFIGURATOR (v11.1) ====================
+  const PUN_CAT_NAMES = {
+    0: "Чаты (3.1–3.18)",
+    1: "RP процесс (4.1–4.14)",
+    2: "Общие / Акк (1–2)",
+    3: "Гос. фракции",
+    4: "Криминал / Захваты",
+    5: "КПЗ / Снятие"
+  };
+
+  function cloneDefaultsPunishments() {
+    const d = (window.KT_DEFAULTS && window.KT_DEFAULTS.punishments) || { top: [], capt: [], all: [], quick_templates: [] };
+    return JSON.parse(JSON.stringify(d));
+  }
+
+  function cloneDefaultsAhk() {
+    const d = (window.KT_DEFAULTS && window.KT_DEFAULTS.ahk) || { enabled: true, hotstrings_enabled: true, hotkeys_enabled: true, pack_version: 11, hotstrings: [], hotkeys: [] };
+    return JSON.parse(JSON.stringify(d));
+  }
+
+  function formatPunPreview(tpl, baseTime) {
+    let out = String(tpl || "");
+    const idRaw = ($("pun-prev-id")?.value || "").trim();
+    const half = Boolean($("pun-prev-half")?.checked);
+    const lvl2 = Boolean($("pun-prev-lvl2")?.checked);
+    const offline = Boolean($("pun-prev-off")?.checked);
+    const formTag = (state.settings && state.settings.form_tag) ? state.settings.form_tag : "Karacikov";
+
+    const isUn = out.startsWith("/un") || out.startsWith("/v_un");
+    if (offline && !isUn) {
+      if (out.startsWith("/jail ")) out = "/offjail " + out.slice(6);
+      else if (out.startsWith("/mute ")) out = "/offmute " + out.slice(6);
+      else if (out.startsWith("/warn ")) out = "/offwarn " + out.slice(6);
+      else if (out.startsWith("/ban ")) out = "/offban " + out.slice(5);
+    }
+
+    const id = idRaw || (offline ? "Nick_Name" : "ID");
+    out = out.replace(/\{id\}/g, id);
+    if (out.includes("{t}")) {
+      let t = Number(baseTime || 0);
+      if (half && t > 1) t = Math.max(1, Math.floor(t / 2));
+      out = out.replace(/\{t\}/g, String(t));
+    }
+    const needsHigher = /^\/(warn|ban|sban|offwarn|offban|offjail|offmute)\s/.test(out);
+    if (lvl2 && needsHigher) {
+      out = `/a ${out}${formTag ? " // " + formTag : ""}`;
+    }
+    return out;
+  }
+
+  function updatePunPreviewFromForm() {
+    const cmd = $("pun-f-cmd")?.value?.trim() || "/jail {id} {t} DM (4.1)";
+    const t = Number($("pun-f-time")?.value || 120);
+    const box = $("pun-prev-out");
+    if (box) box.textContent = formatPunPreview(cmd, t);
+  }
+
+  function resetPunForm() {
+    state.punEditIdx = -1;
+    $("pun-edit-banner").classList.add("hidden");
+    $("pun-submit-btn").textContent = "+ Добавить кнопку";
+    $("pun-f-label").value = "";
+    $("pun-f-group").value = state.punTab === "top" ? "Топ частых" : (state.punTab === "capt" ? "Капт" : "");
+    $("pun-f-time").value = "120";
+    $("pun-f-cmd").value = "";
+    $("pun-f-code").value = "";
+    $("pun-f-desc").value = "";
+    updatePunPreviewFromForm();
+  }
+
+  function resetTplForm() {
+    state.tplEditIdx = -1;
+    $("tpl-edit-banner").classList.add("hidden");
+    $("tpl-submit-btn").textContent = "+ Добавить шаблон";
+    $("tpl-f-label").value = "";
+    $("tpl-f-text").value = "";
+  }
+
+  function renderPunishmentsUI() {
+    if (!state.punishments) state.punishments = cloneDefaultsPunishments();
+    const p = state.punishments;
+    $("pun-cnt-top").textContent = (p.top || []).length;
+    $("pun-cnt-capt").textContent = (p.capt || []).length;
+    $("pun-cnt-all").textContent = (p.all || []).length;
+    $("pun-cnt-tpl").textContent = (p.quick_templates || []).length;
+
+    const isTpl = (state.punTab === "quick_templates");
+    $("pun-editor-card").classList.toggle("hidden", isTpl);
+    $("tpl-editor-card").classList.toggle("hidden", !isTpl);
+    $("pun-cat-filter").classList.toggle("hidden", state.punTab !== "all");
+
+    const flt = ($("pun-search").value || "").trim().toLowerCase();
+    const catFlt = Number($("pun-cat-filter").value);
+    const thead = $("pun-table-head");
+    const tbody = $("pun-table-body");
+
+    if (isTpl) {
+      thead.innerHTML = `<tr><th style="width:160px;">Кнопка</th><th>Текст ответа (/pm)</th><th style="width:185px;">Действия</th></tr>`;
+      const arr = p.quick_templates || [];
+      const rows = [];
+      arr.forEach((item, idx) => {
+        if (flt && !(item.label + " " + item.text).toLowerCase().includes(flt)) return;
+        rows.push(`
+          <tr>
+            <td><span class="badge badge-blue">${esc(item.label)}</span></td>
+            <td>${esc(item.text)}</td>
+            <td>
+              <div class="actions-cell">
+                <button class="btn btn-sm" title="Вверх" onclick="window._movePun(${idx}, -1)">&#9650;</button>
+                <button class="btn btn-sm" title="Вниз" onclick="window._movePun(${idx}, 1)">&#9660;</button>
+                <button class="btn btn-sm btn-soft" onclick="window._editTpl(${idx})">&#9998;</button>
+                <button class="btn btn-sm btn-danger" onclick="window._delPun(${idx})">&times;</button>
+              </div>
+            </td>
+          </tr>
+        `);
+      });
+      $("pun-shown-badge").textContent = `${rows.length} шт.`;
+      tbody.innerHTML = rows.join("") || `<tr><td colspan="3" style="color:var(--text-muted)">Шаблонов не найдено</td></tr>`;
+      return;
+    }
+
+    thead.innerHTML = `<tr><th>Кнопка и группа</th><th>Итоговая команда (превью)</th><th style="width:86px;">Срок</th><th style="width:185px;">Действия</th></tr>`;
+    const arr = p[state.punTab] || [];
+    const rows = [];
+    arr.forEach((item, idx) => {
+      if (state.punTab === "all" && catFlt >= 0 && Number(item.category) !== catFlt) return;
+      const hay = `${item.label} ${item.cmd_template} ${item.rule_code} ${item.group} ${item.desc}`.toLowerCase();
+      if (flt && !hay.includes(flt)) return;
+      const preview = formatPunPreview(item.cmd_template, item.default_time);
+      const isDanger = /^\/(warn|ban|sban|offwarn|offban)\s/.test(item.cmd_template || "");
+      const isSuccess = /^\/(un|v_un)/.test(item.cmd_template || "");
+      const badgeCls = isSuccess ? "badge-green" : (isDanger ? "badge-red" : "badge-amber");
+      const timeBadge = Number(item.default_time) > 0 ? `<span class="badge badge-blue">${item.default_time} мин</span>` : `<span class="badge badge-gray">—</span>`;
+      rows.push(`
+        <tr>
+          <td>
+            <div style="font-weight:700;">${esc(item.label)}</div>
+            <div style="font-size:12px; color:var(--text-muted);">
+              ${item.rule_code ? `<span class="badge ${badgeCls}" style="margin-right:4px;">п. ${esc(item.rule_code)}</span>` : ""}
+              ${esc(PUN_CAT_NAMES[item.category] || "")}${item.group ? " • " + esc(item.group) : ""}
+            </div>
+          </td>
+          <td>
+            <div class="mono" style="color:#1644a8;">${esc(preview)}</div>
+            ${item.desc ? `<div style="font-size:12px; color:var(--text-muted);">${esc(item.desc)}</div>` : ""}
+          </td>
+          <td>${timeBadge}</td>
+          <td>
+            <div class="actions-cell">
+              <button class="btn btn-sm" title="Вверх" onclick="window._movePun(${idx}, -1)">&#9650;</button>
+              <button class="btn btn-sm" title="Вниз" onclick="window._movePun(${idx}, 1)">&#9660;</button>
+              <button class="btn btn-sm btn-soft" title="Редактировать" onclick="window._editPun(${idx})">&#9998;</button>
+              <button class="btn btn-sm btn-danger" title="Удалить" onclick="window._delPun(${idx})">&times;</button>
+            </div>
+          </td>
+        </tr>
+      `);
+    });
+    $("pun-shown-badge").textContent = `${rows.length} шт.`;
+    tbody.innerHTML = rows.join("") || `<tr><td colspan="4" style="color:var(--text-muted)">Ничего не найдено</td></tr>`;
+    updatePunPreviewFromForm();
+  }
+
+  window._movePun = (idx, dir) => {
+    const arr = state.punishments?.[state.punTab];
+    if (!arr) return;
+    const ni = idx + dir;
+    if (ni < 0 || ni >= arr.length) return;
+    [arr[idx], arr[ni]] = [arr[ni], arr[idx]];
+    renderPunishmentsUI();
+  };
+
+  window._delPun = (idx) => {
+    const arr = state.punishments?.[state.punTab];
+    if (!arr) return;
+    arr.splice(idx, 1);
+    if (state.punTab === "quick_templates") resetTplForm();
+    else resetPunForm();
+    renderPunishmentsUI();
+  };
+
+  window._editPun = (idx) => {
+    const item = state.punishments?.[state.punTab]?.[idx];
+    if (!item) return;
+    state.punEditIdx = idx;
+    $("pun-edit-banner").classList.remove("hidden");
+    $("pun-edit-banner-text").textContent = `Редактирование: ${item.label}`;
+    $("pun-submit-btn").textContent = "Сохранить изменения";
+    $("pun-f-label").value = item.label || "";
+    $("pun-f-cat").value = String(item.category ?? 1);
+    $("pun-f-group").value = item.group || "";
+    $("pun-f-time").value = String(item.default_time ?? 0);
+    $("pun-f-cmd").value = item.cmd_template || "";
+    $("pun-f-code").value = item.rule_code || "";
+    $("pun-f-desc").value = item.desc || "";
+    updatePunPreviewFromForm();
+    $("pun-editor-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  window._editTpl = (idx) => {
+    const item = state.punishments?.quick_templates?.[idx];
+    if (!item) return;
+    state.tplEditIdx = idx;
+    $("tpl-edit-banner").classList.remove("hidden");
+    $("tpl-edit-banner-text").textContent = `Редактирование шаблона: ${item.label}`;
+    $("tpl-submit-btn").textContent = "Сохранить шаблон";
+    $("tpl-f-label").value = item.label || "";
+    $("tpl-f-text").value = item.text || "";
+  };
+
+  async function loadPunishments() {
+    try {
+      const data = await api("/api/punishments");
+      if (data.punishments && (Array.isArray(data.punishments.all) || Array.isArray(data.punishments.top))) {
+        const def = cloneDefaultsPunishments();
+        state.punishments = {
+          top: Array.isArray(data.punishments.top) ? data.punishments.top : def.top,
+          capt: Array.isArray(data.punishments.capt) ? data.punishments.capt : def.capt,
+          all: Array.isArray(data.punishments.all) ? data.punishments.all : def.all,
+          quick_templates: Array.isArray(data.punishments.quick_templates) ? data.punishments.quick_templates : def.quick_templates
+        };
+      } else {
+        state.punishments = cloneDefaultsPunishments();
+      }
+      renderPunishmentsUI();
+    } catch (err) {
+      if (!state.punishments) state.punishments = cloneDefaultsPunishments();
+      renderPunishmentsUI();
+      showToast(err.message, "error");
+    }
+  }
+
+  document.querySelectorAll("[data-pun-tab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.punTab = btn.dataset.punTab;
+      document.querySelectorAll("[data-pun-tab]").forEach(b => b.classList.toggle("active", b === btn));
+      resetPunForm();
+      resetTplForm();
+      renderPunishmentsUI();
+    });
+  });
+
+  ["pun-prev-id", "pun-prev-half", "pun-prev-lvl2", "pun-prev-off"].forEach(id => {
+    $(id).addEventListener("input", renderPunishmentsUI);
+    $(id).addEventListener("change", renderPunishmentsUI);
+  });
+  ["pun-f-cmd", "pun-f-time"].forEach(id => $(id).addEventListener("input", updatePunPreviewFromForm));
+  $("pun-search").addEventListener("input", renderPunishmentsUI);
+  $("pun-cat-filter").addEventListener("change", renderPunishmentsUI);
+  $("pun-cancel-edit-btn").addEventListener("click", resetPunForm);
+  $("tpl-cancel-edit-btn").addEventListener("click", resetTplForm);
+
+  $("pun-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!state.punishments) state.punishments = cloneDefaultsPunishments();
+    const entry = {
+      category: Number($("pun-f-cat").value || 1),
+      group: $("pun-f-group").value.trim() || (state.punTab === "top" ? "Топ частых" : (state.punTab === "capt" ? "Капт" : "Свои")),
+      label: $("pun-f-label").value.trim(),
+      cmd_template: $("pun-f-cmd").value.trim(),
+      default_time: Math.max(0, Number($("pun-f-time").value || 0)),
+      rule_code: $("pun-f-code").value.trim(),
+      desc: $("pun-f-desc").value.trim()
+    };
+    if (!entry.label || !entry.cmd_template) return;
+    const arr = state.punishments[state.punTab];
+    if (state.punEditIdx >= 0 && state.punEditIdx < arr.length) {
+      arr[state.punEditIdx] = entry;
+      showToast("Пункт наказания обновлён (нажми «Сохранить в игру»)", "success");
+    } else {
+      arr.unshift(entry);
+      showToast("Кнопка добавлена (нажми «Сохранить в игру»)", "success");
+    }
+    resetPunForm();
+    renderPunishmentsUI();
+  });
+
+  $("tpl-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!state.punishments) state.punishments = cloneDefaultsPunishments();
+    const entry = {
+      label: $("tpl-f-label").value.trim(),
+      text: $("tpl-f-text").value.trim()
+    };
+    if (!entry.label || !entry.text) return;
+    const arr = state.punishments.quick_templates;
+    if (state.tplEditIdx >= 0 && state.tplEditIdx < arr.length) {
+      arr[state.tplEditIdx] = entry;
+      showToast("Шаблон обновлён (нажми «Сохранить в игру»)", "success");
+    } else {
+      arr.unshift(entry);
+      showToast("Шаблон добавлен (нажми «Сохранить в игру»)", "success");
+    }
+    resetTplForm();
+    renderPunishmentsUI();
+  });
+
+  $("pun-save-btn").addEventListener("click", async () => {
+    try {
+      await api("/api/punishments", { method: "PUT", body: JSON.stringify({ punishments: state.punishments }) });
+      showToast("Наказания и шаблоны сохранены — обновятся в GTA за 25 сек!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  $("pun-reset-btn").addEventListener("click", () => {
+    if (!confirm("Сбросить все наказания, капт-кнопки и шаблоны на стандартные средние v11?")) return;
+    state.punishments = cloneDefaultsPunishments();
+    resetPunForm();
+    resetTplForm();
+    renderPunishmentsUI();
+    showToast("Сброшено на средние v11! Нажми «Сохранить в игру».", "info");
+  });
+
+  $("pun-export-btn").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(state.punishments || cloneDefaultsPunishments(), null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "KaracikovPunishments.json";
+    a.click();
+  });
+
+  $("pun-import-file").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const obj = JSON.parse(await file.text());
+      const def = cloneDefaultsPunishments();
+      state.punishments = {
+        top: Array.isArray(obj.top) ? obj.top : def.top,
+        capt: Array.isArray(obj.capt) ? obj.capt : def.capt,
+        all: Array.isArray(obj.all) ? obj.all : def.all,
+        quick_templates: Array.isArray(obj.quick_templates) ? obj.quick_templates : def.quick_templates
+      };
+      renderPunishmentsUI();
+      showToast("Импортировано! Нажми «Сохранить в игру».", "success");
+    } catch (err) {
+      showToast("Ошибка JSON: " + err.message, "error");
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  // ==================== PAGE 4: SHARED CLOUD KB (with Inline Edit & Junk Cleaner!) ====================
   let kbSearchTimer = null;
+
+  function resetKbForm() {
+    state.kbEditId = 0;
+    $("kb-edit-banner").classList.add("hidden");
+    $("kb-submit-btn").textContent = "+ Добавить в базу";
+    $("kb-new-q").value = "";
+    $("kb-new-a").value = "";
+  }
+
   async function loadKb(query = "") {
     try {
       const url = query ? `/api/kb?q=${encodeURIComponent(query)}` : "/api/kb";
       const data = await api(url);
       state.kbEntries = data.entries || [];
-      $("kb-total-sub").textContent = `В облачной базе сейчас ${data.total} записей — все плагины подтягивают их автоматически`;
+      $("kb-total-sub").textContent = `В облачной базе сейчас ${data.total} записей — все плагины подтягивают их через умное слияние`;
       $("kb-shown-badge").textContent = `Показано: ${state.kbEntries.length}`;
       const body = $("kb-table-body");
       if (!state.kbEntries.length) {
-        body.innerHTML = `<tr><td colspan="4" style="color:var(--text-muted)">Записей не найдено (можешь нажать «Импорт knowledge_base.json» сверху)</td></tr>`;
+        body.innerHTML = `<tr><td colspan="4" style="color:var(--text-muted)">Записей не найдено</td></tr>`;
         return;
       }
       body.innerHTML = state.kbEntries.map(e => `
@@ -433,7 +802,12 @@
           <td><b>${esc(e.question)}</b></td>
           <td>${esc(e.answer)}</td>
           <td><span class="badge badge-gray">${esc(e.added_by || "System")}</span></td>
-          <td><button class="btn btn-sm btn-danger" onclick="window._delKb(${e.id})">Удалить</button></td>
+          <td>
+            <div class="actions-cell">
+              <button class="btn btn-sm btn-soft" onclick="window._editKb(${e.id})">&#9998;</button>
+              <button class="btn btn-sm btn-danger" onclick="window._delKb(${e.id})">&times;</button>
+            </div>
+          </td>
         </tr>
       `).join("");
     } catch (err) {
@@ -441,13 +815,28 @@
     }
   }
 
+  window._editKb = (id) => {
+    const e = state.kbEntries.find(x => x.id === id);
+    if (!e) return;
+    state.kbEditId = id;
+    $("kb-edit-banner").classList.remove("hidden");
+    $("kb-edit-banner-text").textContent = `Редактирование записи #${id}`;
+    $("kb-submit-btn").textContent = "Сохранить правку";
+    $("kb-new-q").value = e.question || "";
+    $("kb-new-a").value = e.answer || "";
+    $("kb-new-q").focus();
+  };
+
   window._delKb = async (id) => {
     try {
       await api(`/api/kb/${id}`, { method: "DELETE" });
+      if (state.kbEditId === id) resetKbForm();
       showToast("Запись удалена", "success");
       loadKb($("kb-search").value.trim());
     } catch (err) { showToast(err.message, "error"); }
   };
+
+  $("kb-cancel-edit-btn").addEventListener("click", resetKbForm);
 
   $("kb-search").addEventListener("input", () => {
     clearTimeout(kbSearchTimer);
@@ -456,14 +845,26 @@
 
   $("kb-add-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const q = $("kb-new-q").value.trim();
+    const a = $("kb-new-a").value.trim();
+    if (!q || !a) return;
     try {
-      await api("/api/kb", {
-        method: "POST",
-        body: JSON.stringify({ question: $("kb-new-q").value.trim(), answer: $("kb-new-a").value.trim() })
-      });
-      $("kb-new-q").value = "";
-      $("kb-new-a").value = "";
-      showToast("Ответ добавлен в общую базу!", "success");
+      if (state.kbEditId > 0) {
+        await api(`/api/kb/${state.kbEditId}`, { method: "PUT", body: JSON.stringify({ question: q, answer: a }) });
+        showToast("Запись в базе обновлена!", "success");
+      } else {
+        await api("/api/kb", { method: "POST", body: JSON.stringify({ question: q, answer: a }) });
+        showToast("Ответ добавлен в общую базу!", "success");
+      }
+      resetKbForm();
+      loadKb($("kb-search").value.trim());
+    } catch (err) { showToast(err.message, "error"); }
+  });
+
+  $("kb-clean-btn").addEventListener("click", async () => {
+    try {
+      const r = await api("/api/kb/clean", { method: "POST" });
+      showToast(`Облачная база очищена: удалено ${r.removed} мусора/дублей, почищено ${r.sanitized}!`, "success");
       loadKb($("kb-search").value.trim());
     } catch (err) { showToast(err.message, "error"); }
   });
@@ -495,7 +896,7 @@
     a.click();
   });
 
-  // ==================== PAGE 5: CLOUD AHK BINDER ====================
+  // ==================== PAGE 5: CLOUD AHK BINDER (with Search, Full Edit & 140+ Pack!) ====================
   function vkToName(vk) {
     if (vk >= 48 && vk <= 57) return String.fromCharCode(vk);
     if (vk >= 65 && vk <= 90) return String.fromCharCode(vk);
@@ -514,74 +915,166 @@
     return 0;
   }
 
+  function resetAhkHsForm() {
+    state.ahkEditHsIdx = -1;
+    $("ahk-hs-edit-banner").classList.add("hidden");
+    $("ahk-hs-submit").textContent = "+";
+    $("ahk-hs-trig").value = "";
+    $("ahk-hs-repl").value = "";
+    $("ahk-hs-sig").checked = false;
+  }
+
+  function resetAhkHkForm() {
+    state.ahkEditHkIdx = -1;
+    $("ahk-hk-edit-banner").classList.add("hidden");
+    $("ahk-hk-submit").textContent = "+";
+    $("ahk-hk-name").value = "";
+    $("ahk-hk-cmd").value = "";
+    $("ahk-hk-key").value = "";
+    $("ahk-hk-alt").checked = true;
+    $("ahk-hk-ctrl").checked = false;
+    $("ahk-hk-shift").checked = false;
+    $("ahk-hk-enter").checked = false;
+  }
+
   function renderAhkTables() {
     const hs = state.ahk.hotstrings || [];
     const hk = state.ahk.hotkeys || [];
+    const hsFlt = ($("ahk-hs-search")?.value || "").trim().toLowerCase();
     $("ahk-hs-cnt").textContent = hs.length;
     $("ahk-hk-cnt").textContent = hk.length;
 
-    $("ahk-hs-body").innerHTML = hs.map((item, i) => `
-      <tr>
-        <td><span class="badge badge-green">${esc(item.trigger)}</span></td>
-        <td>${esc(item.replacement)}</td>
-        <td><button class="btn btn-sm btn-danger" onclick="window._delHs(${i})">&times;</button></td>
-      </tr>
-    `).join("") || `<tr><td colspan="3" style="color:var(--text-muted)">Нет автозамен</td></tr>`;
+    const hsRows = [];
+    hs.forEach((item, i) => {
+      if (hsFlt && !(item.trigger + " " + item.replacement).toLowerCase().includes(hsFlt)) return;
+      hsRows.push(`
+        <tr>
+          <td>
+            <span class="badge badge-green">${esc(item.trigger)}</span>
+            ${item.add_signature ? `<span class="badge badge-blue" style="margin-left:3px;">+подп</span>` : ""}
+          </td>
+          <td>${esc(item.replacement)}</td>
+          <td>
+            <div class="actions-cell">
+              <button class="btn btn-sm btn-soft" onclick="window._editHs(${i})">&#9998;</button>
+              <button class="btn btn-sm btn-danger" onclick="window._delHs(${i})">&times;</button>
+            </div>
+          </td>
+        </tr>
+      `);
+    });
+    $("ahk-hs-body").innerHTML = hsRows.join("") || `<tr><td colspan="3" style="color:var(--text-muted)">Нет автозамен</td></tr>`;
 
     $("ahk-hk-body").innerHTML = hk.map((item, i) => {
       const combo = [item.mod_ctrl ? "Ctrl" : "", item.mod_alt ? "Alt" : "", item.mod_shift ? "Shift" : "", vkToName(item.vk)].filter(Boolean).join("+");
+      const cmdLabel = item.toggle_autospec ? "[Авто-спек Вкл/Выкл]"
+                     : item.unlock_autospec ? "[Авто-спек Свободен]"
+                     : item.teleport_az     ? "[/az -> Админ-зона]"
+                     : item.command;
       return `<tr>
         <td><span class="badge badge-amber">${esc(combo)}</span></td>
-        <td class="mono">${esc(item.toggle_autospec ? "[Авто-спек]" : item.command)}</td>
+        <td class="mono">${esc(cmdLabel)}</td>
         <td><span class="badge ${item.press_enter ? "badge-blue" : "badge-gray"}">${item.press_enter ? "Enter" : "Чат"}</span></td>
-        <td><button class="btn btn-sm btn-danger" onclick="window._delHk(${i})">&times;</button></td>
+        <td>
+          <div class="actions-cell">
+            <button class="btn btn-sm btn-soft" onclick="window._editHk(${i})">&#9998;</button>
+            <button class="btn btn-sm btn-danger" onclick="window._delHk(${i})">&times;</button>
+          </div>
+        </td>
       </tr>`;
     }).join("") || `<tr><td colspan="4" style="color:var(--text-muted)">Нет биндов</td></tr>`;
   }
 
-  window._delHs = (i) => { state.ahk.hotstrings.splice(i, 1); renderAhkTables(); };
-  window._delHk = (i) => { state.ahk.hotkeys.splice(i, 1); renderAhkTables(); };
+  window._editHs = (i) => {
+    const item = state.ahk.hotstrings[i];
+    if (!item) return;
+    state.ahkEditHsIdx = i;
+    $("ahk-hs-edit-banner").classList.remove("hidden");
+    $("ahk-hs-edit-text").textContent = `Редактирование «${item.trigger}»`;
+    $("ahk-hs-submit").textContent = "Ок";
+    $("ahk-hs-trig").value = item.trigger;
+    $("ahk-hs-repl").value = item.replacement;
+    $("ahk-hs-sig").checked = Boolean(item.add_signature);
+    $("ahk-hs-repl").focus();
+  };
+
+  window._editHk = (i) => {
+    const item = state.ahk.hotkeys[i];
+    if (!item) return;
+    state.ahkEditHkIdx = i;
+    $("ahk-hk-edit-banner").classList.remove("hidden");
+    $("ahk-hk-edit-text").textContent = `Редактирование «${item.name || item.command}»`;
+    $("ahk-hk-submit").textContent = "Ок";
+    $("ahk-hk-name").value = item.name || "";
+    $("ahk-hk-cmd").value = item.command || "";
+    $("ahk-hk-key").value = vkToName(item.vk);
+    $("ahk-hk-alt").checked = Boolean(item.mod_alt);
+    $("ahk-hk-ctrl").checked = Boolean(item.mod_ctrl);
+    $("ahk-hk-shift").checked = Boolean(item.mod_shift);
+    $("ahk-hk-enter").checked = Boolean(item.press_enter);
+  };
+
+  window._delHs = (i) => { state.ahk.hotstrings.splice(i, 1); resetAhkHsForm(); renderAhkTables(); };
+  window._delHk = (i) => { state.ahk.hotkeys.splice(i, 1); resetAhkHkForm(); renderAhkTables(); };
+
+  $("ahk-hs-cancel-btn").addEventListener("click", resetAhkHsForm);
+  $("ahk-hk-cancel-btn").addEventListener("click", resetAhkHkForm);
+  $("ahk-hs-search").addEventListener("input", renderAhkTables);
+
+  $("ahk-load-pack-btn").addEventListener("click", () => {
+    const def = cloneDefaultsAhk();
+    let addedHs = 0, addedHk = 0;
+    const exTrig = new Set((state.ahk.hotstrings || []).map(x => String(x.trigger || "").toLowerCase()));
+    def.hotstrings.forEach(item => {
+      if (!exTrig.has(item.trigger.toLowerCase())) {
+        state.ahk.hotstrings.push(item);
+        exTrig.add(item.trigger.toLowerCase());
+        addedHs++;
+      }
+    });
+    def.hotkeys.forEach(item => {
+      const exists = (state.ahk.hotkeys || []).some(h => h.vk === item.vk && !!h.mod_alt === !!item.mod_alt && !!h.mod_ctrl === !!item.mod_ctrl && !!h.mod_shift === !!item.mod_shift);
+      if (!exists) {
+        state.ahk.hotkeys.push(item);
+        addedHk++;
+      }
+    });
+    renderAhkTables();
+    showToast(addedHs || addedHk ? `Догружено: +${addedHs} автозамен, +${addedHk} биндов! Нажми «Сохранить AHK в игру».` : "Весь пак 140+ AHK уже загружен!", "success");
+  });
 
   async function loadAhk() {
     try {
       const data = await api("/api/ahk");
-      if (data.ahk) {
+      if (data.ahk && (Array.isArray(data.ahk.hotstrings) || Array.isArray(data.ahk.hotkeys))) {
         state.ahk = data.ahk;
       } else {
-        state.ahk = {
-          enabled: true, hotstrings_enabled: true, hotkeys_enabled: true,
-          hotstrings: [
-            { trigger: "св1", replacement: "Свалка: 07:00, 11:00, 14:00, 19:00, 23:00 по МСК (/c 60).", enabled: true, add_signature: false },
-            { trigger: "кт", replacement: "Контейнеры: 08:00, 12:00, 16:00, 20:00, 00:00 по МСК (/c 60).", enabled: true, add_signature: false },
-            { trigger: "вод", replacement: "К сожалению, администрация не вытаскивает транспорт из воды.", enabled: true, add_signature: false },
-            { trigger: "чин", replacement: "Администрация не чинит авто — вызовите механика (/c 090) или купите ремкомплект.", enabled: true, add_signature: false },
-            { trigger: "домк", replacement: "Администрация не переворачивает ТС — используйте домкрат.", enabled: true, add_signature: false }
-          ],
-          hotkeys: [
-            { name: "Телепорт авто", vk: 69, mod_alt: true, mod_ctrl: false, mod_shift: false, command: "/getcar ", press_enter: false, toggle_autospec: false, enabled: true },
-            { name: "Перевернуть ТС", vk: 70, mod_alt: true, mod_ctrl: false, mod_shift: false, command: "/flip", press_enter: true, toggle_autospec: false, enabled: true },
-            { name: "Починить ТС", vk: 82, mod_alt: true, mod_ctrl: false, mod_shift: false, command: "/fixcar", press_enter: true, toggle_autospec: false, enabled: true },
-            { name: "Спек", vk: 49, mod_alt: true, mod_ctrl: false, mod_shift: false, command: "/sp ", press_enter: false, toggle_autospec: false, enabled: true },
-            { name: "Выход из спека", vk: 50, mod_alt: true, mod_ctrl: false, mod_shift: false, command: "/spoff", press_enter: true, toggle_autospec: false, enabled: true }
-          ]
-        };
+        state.ahk = cloneDefaultsAhk();
       }
       renderAhkTables();
     } catch (err) {
+      if (!state.ahk.hotstrings.length) state.ahk = cloneDefaultsAhk();
+      renderAhkTables();
       showToast(err.message, "error");
     }
   }
 
   $("ahk-hs-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    state.ahk.hotstrings.unshift({
+    const entry = {
       trigger: $("ahk-hs-trig").value.trim(),
       replacement: $("ahk-hs-repl").value.trim(),
       enabled: true,
-      add_signature: false
-    });
-    $("ahk-hs-trig").value = "";
-    $("ahk-hs-repl").value = "";
+      add_signature: Boolean($("ahk-hs-sig").checked)
+    };
+    if (!entry.trigger || !entry.replacement) return;
+    if (state.ahkEditHsIdx >= 0 && state.ahkEditHsIdx < state.ahk.hotstrings.length) {
+      state.ahk.hotstrings[state.ahkEditHsIdx] = entry;
+      showToast("Автозамена изменена (нажми «Сохранить AHK в игру»)", "success");
+    } else {
+      state.ahk.hotstrings.unshift(entry);
+    }
+    resetAhkHsForm();
     renderAhkTables();
   });
 
@@ -589,19 +1082,28 @@
     e.preventDefault();
     const vk = nameToVk($("ahk-hk-key").value);
     if (!vk) return showToast("Укажите корректную клавишу (A-Z, 0-9, F1-F12, Num0-Num9)", "error");
-    state.ahk.hotkeys.unshift({
-      name: $("ahk-hk-name").value.trim() || $("ahk-hk-cmd").value.trim(),
+    const isEditing = (state.ahkEditHkIdx >= 0 && state.ahkEditHkIdx < state.ahk.hotkeys.length);
+    const prev = isEditing ? state.ahk.hotkeys[state.ahkEditHkIdx] : {};
+    const entry = {
+      name: $("ahk-hk-name").value.trim() || $("ahk-hk-cmd").value.trim() || prev.name || "Бинд",
       vk,
       mod_alt: $("ahk-hk-alt").checked,
       mod_ctrl: $("ahk-hk-ctrl").checked,
       mod_shift: $("ahk-hk-shift").checked,
       command: $("ahk-hk-cmd").value,
       press_enter: $("ahk-hk-enter").checked,
-      toggle_autospec: false,
+      toggle_autospec: Boolean(prev.toggle_autospec),
+      unlock_autospec: Boolean(prev.unlock_autospec),
+      teleport_az: Boolean(prev.teleport_az),
       enabled: true
-    });
-    $("ahk-hk-name").value = "";
-    $("ahk-hk-cmd").value = "";
+    };
+    if (isEditing) {
+      state.ahk.hotkeys[state.ahkEditHkIdx] = entry;
+      showToast("Бинд изменён (нажми «Сохранить AHK в игру»)", "success");
+    } else {
+      state.ahk.hotkeys.unshift(entry);
+    }
+    resetAhkHkForm();
     renderAhkTables();
   });
 
@@ -666,6 +1168,8 @@
               command: c.text,
               press_enter: c.hasEnt,
               toggle_autospec: false,
+              unlock_autospec: false,
+              teleport_az: false,
               enabled: true
             });
             nHk++;
